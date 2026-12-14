@@ -72,8 +72,31 @@ jobs:
           echo "No run yet today - continuing."
           echo "run=true" >> "$GITHUB_OUTPUT"
 
-  run-rewards:
+  # Starts this repo 1-2 hours after the other one. Separate job, so the wait does not use the bot's 6 hours.
+  stagger:
     needs: gate
+    if: needs.gate.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Wait 85 minutes on scheduled runs
+        shell: bash
+        env:
+          STAGGER_MINUTES: '85' # the random jitter in run-rewards adds up to 35 more
+        run: |
+          set -euo pipefail
+          HOUR=$(TZ='America/Toronto' date +%-H)
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
+            echo "Manual run - no wait."
+          elif [ "$HOUR" -ge 16 ]; then
+            echo "Already late in the day - no wait."
+          else
+            echo "Waiting ${STAGGER_MINUTES} minutes."
+            sleep "$(( STAGGER_MINUTES * 60 ))"
+          fi
+
+  run-rewards:
+    needs: [gate, stagger]
     if: needs.gate.outputs.run == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 360
@@ -82,7 +105,7 @@ jobs:
       SIMULATE_SCHEDULE: ${{ github.event.inputs.simulate_schedule || 'false' }}
       JOB_INDEX: '1'
       GROUP_SIZES: '3,2,2'
-      MAX_JITTER_SECONDS: '2400' # 2.3 hours
+      MAX_JITTER_SECONDS: '2100' # 35 minutes
       OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
       OPENROUTER_API_KEY_2: ${{ secrets.OPENROUTER_API_KEY_2 }}
 
@@ -177,7 +200,7 @@ jobs:
             echo "Manual run — skipping jitter."
             JITTER_SEC=0
           else
-            MAX=${MAX_JITTER_SECONDS:-2400}
+            MAX=${MAX_JITTER_SECONDS:-2100}
             JITTER_SEC=$(( $(od -An -N4 -tu4 /dev/urandom | tr -d ' ') % (MAX + 1) ))
             echo "Sleeping $JITTER_SEC seconds (jitter up to $MAX)."
             sleep "$JITTER_SEC"
